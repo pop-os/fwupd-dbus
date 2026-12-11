@@ -1,9 +1,7 @@
 use crypto_hash::{Algorithm, Hasher};
 use hex_view::HexView;
-use std::{
-    io::{self, Read},
-    path::{Path, PathBuf},
-};
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
 use url::Url;
 
 /// Based on libfwupd/fwupd-common.c
@@ -39,7 +37,7 @@ pub fn validate_checksum<R: Read>(data: &mut R, checksum: &str, alg: Algorithm) 
     if checksum == digest.as_str() {
         Ok(())
     } else {
-        Err(io::Error::new(io::ErrorKind::Other, "checksum mismatch"))
+        Err(io::Error::other("checksum mismatch"))
     }
 }
 
@@ -64,7 +62,6 @@ pub fn cache_path_from_uri(uri: &Url) -> PathBuf {
 
 pub fn cache_path(file: &Path) -> PathBuf {
     xdg::BaseDirectories::with_prefix("fwupd-client")
-        .expect("failed to get XDG base directories")
         .place_cache_file(file)
         .unwrap_or_else(|why| panic!("failed to place {:?} in cache: {}", file, why))
 }
@@ -93,6 +90,7 @@ pub const KEY_PLUGIN: &str = "Plugin"; // s
 pub const KEY_PROTOCOL: &str = "Protocol"; // s
 pub const KEY_RELEASE: &str = "Release"; // a{sv}
 pub const KEY_REMOTE_ID: &str = "RemoteId"; // s
+pub const KEY_REQUEST_FLAGS: &str = "RequestFlags"; // t
 pub const KEY_SERIAL: &str = "Serial"; // s
 pub const KEY_SIZE: &str = "Size"; // t
 pub const KEY_SOURCE_URL: &str = "SourceUrl"; // s

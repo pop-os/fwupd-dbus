@@ -1,9 +1,13 @@
-use crate::{common::*, dbus_helpers::*, DBusEntry, RemoteId};
+use crate::common::*;
+use crate::dbus_helpers::*;
+use crate::{DBusEntry, RemoteId};
 use dbus::arg::RefArg;
-use std::{cmp::Ordering, iter::FromIterator};
+use std::cmp::Ordering;
+use std::iter::FromIterator;
 
 bitflags! {
     /// Describes attributes of a release.
+    #[derive(Copy, Clone, Debug,  PartialEq, Eq)]
     pub struct ReleaseFlags: u64 {
         const TRUSTED_PAYLOAD  = 1;
         const TRUSTED_METADATA = 1 << 1;
@@ -11,7 +15,7 @@ bitflags! {
         const IS_DOWNGRADE     = 1 << 3;
         const BLOCKED_VERSION  = 1 << 4;
         const BLOCKED_APPROVAL = 1 << 5;
-        const UNKNOWN          = std::u64::MAX;
+        const UNKNOWN          = u64::MAX;
     }
 }
 
@@ -21,6 +25,7 @@ impl Default for ReleaseFlags {
 
 bitflags! {
     /// Describes trust levels for the payload and/or metadata.
+    #[derive(Copy, Clone, Debug,  PartialEq, Eq)]
     pub struct TrustFlags: u64 {
         const PAYLOAD  = 1;
         const METADATA = 1 << 1;

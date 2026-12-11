@@ -14,35 +14,33 @@ mod dbus_helpers;
 mod device;
 mod release;
 mod remote;
-pub mod request;
+mod request;
 
-pub use self::{device::*, release::*, remote::*};
+#[doc(inline)]
+pub use common::*;
+#[doc(inline)]
+pub use device::*;
+#[doc(inline)]
+pub use release::*;
+#[doc(inline)]
+pub use remote::*;
+#[doc(inline)]
+pub use request::{Request, RequestFlags};
 
 use base64::write::EncoderWriter as Base64Encoder;
-use dbus::{
-    self,
-    arg::{Arg, Array, Dict, Get, OwnedFd, RefArg, Variant},
-    ffidisp::{
-        stdintf::org_freedesktop_dbus::{Peer, Properties},
-        ConnPath, Connection,
-    },
-    Message,
-};
-use request::Request;
-use std::{
-    borrow::Cow,
-    collections::HashMap,
-    fs::{self, File, OpenOptions},
-    io::{self, Read, Seek, SeekFrom, Write},
-    iter::FromIterator,
-    os::unix::io::IntoRawFd,
-    path::{Path, PathBuf},
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc,
-    },
-};
-use zbus::zvariant::Value;
+use dbus::arg::{Arg, Array, Dict, Get, OwnedFd, RefArg, Variant};
+use dbus::ffidisp::stdintf::org_freedesktop_dbus::{Peer, Properties};
+use dbus::ffidisp::{ConnPath, Connection};
+use dbus::{self, Message};
+use futures_util::{Stream, StreamExt};
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::iter::FromIterator;
+use std::os::unix::io::IntoRawFd;
+use std::path::{Path, PathBuf};
+use ureq::http::HeaderValue;
 
 pub const DBUS_NAME: &str = "org.freedesktop.fwupd";
 pub const DBUS_IFACE: &str = "org.freedesktop.fwupd";
@@ -79,6 +77,9 @@ bitflags! {
         const REQUESTS = 1 << 4;
         const FDE_WARNING = 1 << 5;
         const COMMUNITY_TEXT = 1 << 6;
+        const SHOW_PROBLEMS = 1 << 7;	  /* Since: 1.8.1 */
+        const ALLOW_AUTHENTICATION = 1 << 8; /* Since: 1.8.4 */
+        const REQUESTS_NON_GENERIC = 1 << 9; /* Since: 1.9.8 */
     }
 }
 
@@ -185,12 +186,14 @@ impl Client {
     pub fn new() -> Result<Self, Error> {
         let connection = Connection::new_system().map_err(Error::Connection)?;
 
-        let mut client = Self { connection, client_name: String::new(), http: ureq::Agent::new() };
+        let mut client =
+            Self { connection, client_name: String::new(), http: ureq::Agent::new_with_defaults() };
 
         // Reassign the user agent of our client
         client.client_name = ["fwupd/", &*client.daemon_version()?].concat();
 
-        client.http = ureq::AgentBuilder::new().user_agent(client.client_name.as_str()).build();
+        let config = ureq::config::Config::builder().user_agent(client.client_name.as_str());
+        client.http = ureq::Agent::new_with_config(config.build());
 
         Ok(client)
     }
@@ -270,7 +273,10 @@ impl Client {
             let mut header_value = b"Basic ".to_vec();
 
             {
-                let mut encoder = Base64Encoder::new(&mut header_value, base64::STANDARD);
+                let mut encoder = Base64Encoder::new(
+                    &mut header_value,
+                    &base64::engine::general_purpose::STANDARD,
+                );
                 write!(encoder, "{}:", username).unwrap();
                 if let Some(password) = password {
                     write!(encoder, "{}", password).unwrap();
@@ -278,7 +284,11 @@ impl Client {
             }
 
             if let Ok(value) = String::from_utf8(header_value) {
-                request = request.set("Authorization", &value);
+                if let Some(headers) = request.headers_mut() {
+                    if let Ok(value) = HeaderValue::from_str(value.as_str()) {
+                        headers.insert("Authorization", value);
+                    }
+                }
             }
         }
 
@@ -292,7 +302,8 @@ impl Client {
                 cb(FlashEvent::DownloadInitiate(release.size));
             }
 
-            let mut response = request.call().map_err(Error::FirmwareGet)?.into_reader();
+            let mut response =
+                request.call().map_err(Error::FirmwareGet)?.into_body().into_reader();
 
             match callback {
                 Some(ref mut callback) => {
@@ -358,6 +369,7 @@ impl Client {
                 .read(true)
                 .write(true)
                 .create(true)
+                .truncate(true)
                 .open(&file_path)
                 .map_err(Error::FirmwareCreate)?;
 
@@ -476,54 +488,58 @@ impl Client {
     }
 
     /// Listens for signals from the DBus daemon.
-    pub fn listen_signals(
+    pub async fn listen_signals(
         &self,
-        cancellable: Arc<AtomicBool>,
-    ) -> zbus::Result<impl Iterator<Item = Signal> + '_> {
-        let connection = zbus::blocking::Connection::system()?;
+        system_conn: &zbus::Connection,
+    ) -> zbus::Result<impl Stream<Item = Signal>> {
+        let proxy =
+            zbus::Proxy::new(system_conn, "org.freedesktop.fwupd", "/", "org.freedesktop.fwupd")
+                .await?;
 
-        let proxy = zbus::blocking::Proxy::new(
-            &connection,
-            "org.freedesktop.fwupd",
-            "/",
-            "org.freedesktop.fwupd",
-        )?;
+        let mut signals = proxy.receive_all_signals().await?;
 
-        Ok(proxy
-            .receive_all_signals()?
-            .take_while(move |_| cancellable.load(Ordering::SeqCst))
-            .filter_map(|signal| {
-                let signal: zbus::Result<Signal> = match &*signal.member().unwrap() {
-                    "DeviceRequest" => signal.body().map(|array: HashMap<String, Value>| {
+        let stream = async_fn_stream::fn_stream(|sender| async move {
+            while let Some(signal) = signals.next().await {
+                match signal.header().member().map(|name| name.as_str()) {
+                    Some("DeviceRequest") => {
+                        let body = signal.body();
+                        let array = match body.deserialize::<HashMap<String, zbus::Variant>>() {
+                            Ok(array) => array,
+                            Err(why) => {
+                                log::error!("failed to deserialize fwupd response: {why}");
+                                continue;
+                            }
+                        };
+
                         let mut request = request::Request::default();
                         for (key, value) in array {
                             match key.as_str() {
                                 "AppstreamId" => {
-                                    if let Value::Str(value) = value {
+                                    if let zbus::Variant::Str(value) = value {
                                         request.appstream_id = value.as_str().to_owned();
                                     }
                                 }
 
                                 "Created" => {
-                                    if let Value::U64(value) = value {
+                                    if let zbus::Variant::U64(value) = value {
                                         request.created = value;
                                     }
                                 }
 
                                 "Plugin" => {
-                                    if let Value::Str(value) = value {
+                                    if let zbus::Variant::Str(value) = value {
                                         request.plugin = value.as_str().to_owned();
                                     }
                                 }
 
                                 "RequestKind" => {
-                                    if let Value::U32(value) = value {
+                                    if let zbus::Variant::U32(value) = value {
                                         request.request_kind = value;
                                     }
                                 }
 
                                 "UpdateMessage" => {
-                                    if let Value::Str(value) = value {
+                                    if let zbus::Variant::Str(value) = value {
                                         request.update_message = value.as_str().to_owned();
                                     }
                                 }
@@ -533,19 +549,16 @@ impl Client {
                                 }
                             }
                         }
-                        Signal::DeviceRequest(request)
-                    }),
-                    _ => return None,
-                };
 
-                match signal {
-                    Ok(signal) => Some(signal),
-                    Err(why) => {
-                        eprintln!("signal error: {}", why);
-                        None
+                        sender.emit(Signal::DeviceRequest(request)).await;
                     }
+
+                    _ => continue,
                 }
-            }))
+            }
+        });
+
+        Ok(stream)
     }
 
     /// Modifies a device in some way.
@@ -719,7 +732,7 @@ impl Client {
             .map_err(|why| Error::Call(method, why))
     }
 
-    fn connection_path(&self) -> ConnPath<&Connection> {
+    fn connection_path(&'_ self) -> ConnPath<'_, &Connection> {
         self.connection.with_path(DBUS_NAME, DBUS_PATH, TIMEOUT)
     }
 }

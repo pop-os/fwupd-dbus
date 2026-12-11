@@ -1,19 +1,20 @@
-use crate::{common::*, dbus_helpers::*, Client, DBusEntry};
+use crate::common::*;
+use crate::dbus_helpers::*;
+use crate::{Client, DBusEntry};
 use dbus::arg::RefArg;
-use std::{
-    borrow::Cow,
-    fs::{metadata, File, OpenOptions},
-    io::{self, Seek, SeekFrom},
-    iter::FromIterator,
-    path::{Path, PathBuf},
-    time::{Duration, SystemTime},
-};
+use std::borrow::Cow;
+use std::fs::{metadata, File, OpenOptions};
+use std::io::{self, Seek, SeekFrom};
+use std::iter::FromIterator;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 use url::Url;
 
 /// Describes the type of keyring to use with a remote.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum KeyringKind {
     Unknown,
+    #[default]
     None,
     GPG,
     PKCS7,
@@ -34,13 +35,10 @@ impl From<u8> for KeyringKind {
     }
 }
 
-impl Default for KeyringKind {
-    fn default() -> Self { KeyringKind::None }
-}
-
 /// Describes the kind of remote.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum RemoteKind {
+    #[default]
     Unknown,
     Download,
     Local,
@@ -57,10 +55,6 @@ impl From<u8> for RemoteKind {
             _ => Unknown,
         }
     }
-}
-
-impl Default for RemoteKind {
-    fn default() -> Self { RemoteKind::Unknown }
 }
 
 /// An error that may occur when updating the metadata for a remote.
@@ -124,7 +118,7 @@ impl Remote {
         if let Some(ref uri) = self.uri {
             if let Some(file) = self.update_file(&client.http, uri)? {
                 let sig = self.update_signature(&client.http, uri)?;
-                client.update_metadata(&self, file, sig).map_err(UpdateError::Client)?;
+                client.update_metadata(self, file, sig).map_err(UpdateError::Client)?;
             }
         }
 
@@ -170,7 +164,7 @@ impl Remote {
 
     /// Fetch the time since the last update, if such a time can be fetched.
     pub fn time_since_last_update(&self) -> Option<Duration> {
-        metadata(&self.local_cache(self.filename_cache.as_ref()))
+        metadata(self.local_cache(self.filename_cache.as_ref()))
             .and_then(|md| md.modified())
             .ok()
             .and_then(|modified| SystemTime::now().duration_since(modified).ok())
@@ -180,7 +174,7 @@ impl Remote {
         let file_name =
             Path::new(file).file_name().expect("remote filename cache does not have a file name");
 
-        let id: &str = &*self.remote_id;
+        let id: &str = &self.remote_id.0;
         cache_path(&Path::new(id).join(file_name))
     }
 
@@ -233,11 +227,12 @@ impl Remote {
             .read(true)
             .write(true)
             .create(true)
+            .truncate(true)
             .open(file)
             .map_err(|why| UpdateError::Open(why, file.to_path_buf()))?;
 
         // Initiate connection to fetch firmware from remote
-        let mut resp = http.get(uri).call().map_err(UpdateError::Get)?.into_reader();
+        let mut resp = http.get(uri).call().map_err(UpdateError::Get)?.into_body().into_reader();
 
         std::io::copy(&mut resp, &mut file).map_err(UpdateError::Copy)?;
 

@@ -1,9 +1,13 @@
-use crate::{common::*, dbus_helpers::*, DBusEntry};
+use crate::common::*;
+use crate::dbus_helpers::*;
+use crate::request::RequestFlags;
+use crate::DBusEntry;
 use dbus::arg::RefArg;
 use std::iter::FromIterator;
 
 bitflags! {
     /// Describes attributes of a device.
+    #[derive(Copy, Clone, Debug,  PartialEq, Eq)]
     pub struct DeviceFlags: u64 {
         /// Device cannot be removed easily
         const INTERNAL               = 1;
@@ -49,7 +53,7 @@ bitflags! {
         const NEEDS_ACTIVATION       = 1 << 20;
         /// Ensure the version is a valid semantic version, e.g. numbers separated with dots
         const ENSURE_SEMVER          = 1 << 21;
-        const UNKNOWN                = std::u64::MAX;
+        const UNKNOWN                = u64::MAX;
     }
 }
 
@@ -127,6 +131,7 @@ pub struct Device {
     pub description:        Option<Box<str>>,
     pub device_id:          DeviceId,
     pub flags:              DeviceFlags,
+    pub request_flags:      RequestFlags,
     pub flashes_left:       Option<u32>,
     pub guid:               Box<[Box<str>]>,
     pub icon:               Box<[Box<str>]>,
@@ -225,6 +230,9 @@ impl FromIterator<DBusEntry> for Device {
                     device.parent_device_id = Some(DeviceId(dbus_str(&value, key).into()))
                 }
                 KEY_PLUGIN => device.plugin = dbus_str(&value, key).into(),
+                KEY_REQUEST_FLAGS => {
+                    device.request_flags = RequestFlags::from_bits_truncate(dbus_u64(&value, key))
+                }
                 KEY_SERIAL => device.serial = Some(dbus_str(&value, key).into()),
                 KEY_SUMMARY => device.summary = Some(dbus_str(&value, key).into()),
                 KEY_UPDATE_ERROR => device.update_error = Some(dbus_str(&value, key).into()),

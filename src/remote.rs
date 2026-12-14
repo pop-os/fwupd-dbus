@@ -132,7 +132,7 @@ impl Remote {
                 firmware_base_uri = &firmware_base_uri[..firmware_base_uri.len() - 1];
             }
 
-            let basename = Path::new(url)
+            let basename = Path::new(dbg!(url))
                 .file_name()
                 .expect("release URI without basename")
                 .to_str()
@@ -256,16 +256,22 @@ impl FromIterator<DBusEntry> for Remote {
         for (key, value) in iter {
             let key = key.as_str();
             match key {
-                "Agreement" => remote.agreement = Some(dbus_str(&value, key).into()),
+                "Agreement" => remote.agreement = dbus_str(&value, key).map(Into::into),
                 "ApprovalRequired" => remote.approval_required = dbus_u64(&value, key) != 0,
-                KEY_CHECKSUM => remote.checksum = Some(dbus_str(&value, key).into()),
+                KEY_CHECKSUM => remote.checksum = dbus_str(&value, key).map(Into::into),
                 "Enabled" => remote.enabled = dbus_u64(&value, key) != 0,
-                "FilenameCache" => remote.filename_cache = dbus_str(&value, key).into(),
-                "FilenameSource" => remote.filename_source = dbus_str(&value, key).into(),
-                "FirmwareBaseUri" => remote.firmware_base_uri = Some(dbus_str(&value, key).into()),
+                "FilenameCache" => {
+                    remote.filename_cache = dbus_str(&value, key).unwrap_or_default().into()
+                }
+                "FilenameSource" => {
+                    remote.filename_source = dbus_str(&value, key).unwrap_or_default().into()
+                }
+                "FirmwareBaseUri" => {
+                    remote.firmware_base_uri = dbus_str(&value, key).map(Into::into)
+                }
                 "Keyring" => remote.keyring = KeyringKind::from(dbus_u64(&value, key) as u8),
                 "ModificationTime" => remote.modification_time = dbus_u64(&value, key),
-                "Password" => remote.password = Some(dbus_str(&value, key).into()),
+                "Password" => remote.password = dbus_str(&value, key).map(Into::into),
                 "Priority" => {
                     let value = value
                         .as_iter()
@@ -275,12 +281,14 @@ impl FromIterator<DBusEntry> for Remote {
 
                     remote.priority = dbus_i64(&value, key) as i16;
                 }
-                KEY_REMOTE_ID => remote.remote_id = RemoteId(dbus_str(&value, key).into()),
-                "ReportUri" => remote.report_uri = Some(dbus_str(&value, key).into()),
-                "Title" => remote.title = dbus_str(&value, key).into(),
+                KEY_REMOTE_ID => {
+                    remote.remote_id = RemoteId(dbus_str(&value, key).unwrap_or_default().into())
+                }
+                "ReportUri" => remote.report_uri = dbus_str(&value, key).map(Into::into),
+                "Title" => remote.title = dbus_str(&value, key).unwrap_or_default().into(),
                 "Type" => remote.kind = RemoteKind::from(dbus_u64(&value, key) as u8),
-                "Username" => remote.username = Some(dbus_str(&value, key).into()),
-                KEY_URI => remote.uri = Some(dbus_str(&value, key).into()),
+                "Username" => remote.username = dbus_str(&value, key).map(Into::into),
+                KEY_URI => remote.uri = dbus_str(&value, key).map(Into::into),
                 other => {
                     eprintln!("unknown remote key: {} ({}): {:?}", other, value.signature(), value);
                 }

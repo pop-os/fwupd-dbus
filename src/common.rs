@@ -82,6 +82,7 @@ pub const KEY_ICON: &str = "Icon"; // as
 pub const KEY_INSTALL_DURATION: &str = "InstallDuration"; // u
 pub const KEY_INSTANCE_IDS: &str = "InstanceIds"; // as
 pub const KEY_LICENSE: &str = "License"; // s
+pub const KEY_LOCATIONS: &str = "Locations"; // as
 pub const KEY_METADATA: &str = "Metadata"; // a{ss}
 pub const KEY_MODIFIED: &str = "Modified"; // t
 pub const KEY_NAME: &str = "Name"; // s

@@ -188,10 +188,12 @@ impl FromIterator<DBusEntry> for Device {
         for (key, value) in iter {
             let key = key.as_str();
             match key {
-                KEY_CHECKSUM => device.checksum = Some(dbus_str(&value, key).into()),
+                KEY_CHECKSUM => device.checksum = dbus_str(&value, key).map(Into::into),
                 KEY_CREATED => device.created = dbus_u64(&value, key),
-                KEY_DESCRIPTION => device.description = Some(dbus_str(&value, key).into()),
-                KEY_DEVICE_ID => device.device_id = DeviceId(dbus_str(&value, key).into()),
+                KEY_DESCRIPTION => device.description = dbus_str(&value, key).map(Into::into),
+                KEY_DEVICE_ID => {
+                    device.device_id = DeviceId(dbus_str(&value, key).unwrap_or_default().into())
+                }
                 KEY_FLAGS => device.flags = DeviceFlags::from_bits_truncate(dbus_u64(&value, key)),
                 KEY_FLASHES_LEFT => device.flashes_left = Some(dbus_u64(&value, key) as u32),
                 KEY_GUID => {
@@ -199,7 +201,7 @@ impl FromIterator<DBusEntry> for Device {
                         .as_iter()
                         .expect("Guid is not a variant")
                         .flat_map(|array| array.as_iter().expect("Guid is not an iterator"))
-                        .map(|elem| dbus_str(elem, key).into())
+                        .filter_map(|elem| dbus_str(elem, key).map(Into::into))
                         .collect::<Vec<Box<str>>>()
                         .into_boxed_slice()
                 }
@@ -208,7 +210,7 @@ impl FromIterator<DBusEntry> for Device {
                         .as_iter()
                         .expect("Icon is not a variant")
                         .flat_map(|array| array.as_iter().expect("Icon is not an iterator"))
-                        .map(|elem| dbus_str(elem, key).into())
+                        .filter_map(|elem| dbus_str(elem, key).map(Into::into))
                         .collect::<Vec<Box<str>>>()
                         .into_boxed_slice()
                 }
@@ -220,33 +222,35 @@ impl FromIterator<DBusEntry> for Device {
                         .as_iter()
                         .expect("InstanceIds is not a variant")
                         .flat_map(|array| array.as_iter().expect("InstanceIds is not an iterator"))
-                        .map(|value| dbus_str(value, key).into())
+                        .filter_map(|value| dbus_str(value, key).map(Into::into))
                         .collect::<Vec<Box<str>>>()
                         .into_boxed_slice()
                 }
                 KEY_MODIFIED => device.modified = Some(dbus_u64(&value, key)),
-                KEY_NAME => device.name = dbus_str(&value, key).into(),
+                KEY_NAME => device.name = dbus_str(&value, key).unwrap_or_default().into(),
                 KEY_PARENT_DEVICE_ID => {
-                    device.parent_device_id = Some(DeviceId(dbus_str(&value, key).into()))
+                    device.parent_device_id = dbus_str(&value, key).map(|v| DeviceId(v.into()));
                 }
-                KEY_PLUGIN => device.plugin = dbus_str(&value, key).into(),
+                KEY_PLUGIN => device.plugin = dbus_str(&value, key).unwrap_or_default().into(),
                 KEY_REQUEST_FLAGS => {
                     device.request_flags = RequestFlags::from_bits_truncate(dbus_u64(&value, key))
                 }
-                KEY_SERIAL => device.serial = Some(dbus_str(&value, key).into()),
-                KEY_SUMMARY => device.summary = Some(dbus_str(&value, key).into()),
-                KEY_UPDATE_ERROR => device.update_error = Some(dbus_str(&value, key).into()),
-                KEY_UPDATE_MESSAGE => device.update_message = Some(dbus_str(&value, key).into()),
+                KEY_SERIAL => device.serial = dbus_str(&value, key).map(Into::into),
+                KEY_SUMMARY => device.summary = dbus_str(&value, key).map(Into::into),
+                KEY_UPDATE_ERROR => device.update_error = dbus_str(&value, key).map(Into::into),
+                KEY_UPDATE_MESSAGE => device.update_message = dbus_str(&value, key).map(Into::into),
                 KEY_UPDATE_STATE => {
                     device.update_state = Some(UpdateState::from(dbus_u64(&value, key) as u8))
                 }
-                KEY_VENDOR => device.vendor = dbus_str(&value, key).into(),
-                KEY_VENDOR_ID => device.vendor_id = dbus_str(&value, key).into(),
-                KEY_VERSION => device.version = dbus_str(&value, key).into(),
-                KEY_VERSION_BOOTLOADER => {
-                    device.version_bootloader = Some(dbus_str(&value, key).into())
+                KEY_VENDOR => device.vendor = dbus_str(&value, key).unwrap_or_default().into(),
+                KEY_VENDOR_ID => {
+                    device.vendor_id = dbus_str(&value, key).unwrap_or_default().into()
                 }
-                KEY_VERSION_LOWEST => device.version_lowest = Some(dbus_str(&value, key).into()),
+                KEY_VERSION => device.version = dbus_str(&value, key).unwrap_or_default().into(),
+                KEY_VERSION_BOOTLOADER => {
+                    device.version_bootloader = dbus_str(&value, key).map(Into::into)
+                }
+                KEY_VERSION_LOWEST => device.version_lowest = dbus_str(&value, key).map(Into::into),
                 "VersionFormat" => {
                     device.version_format = Some(VersionFormat::from(dbus_u64(&value, key) as u8))
                 }

@@ -42,6 +42,7 @@ pub struct Release {
     pub appstream_id:     Box<str>,
     pub categories:       Box<[Box<str>]>,
     pub checksums:        Box<[Box<str>]>,
+    pub locations:        Box<[Box<str>]>,
     pub created:          u64,
     pub description:      Box<str>,
     pub details_url:      Option<Box<str>>,
@@ -58,7 +59,6 @@ pub struct Release {
     pub summary:          Box<str>,
     pub trust_flags:      TrustFlags,
     pub update_message:   Option<Box<str>>,
-    pub uri:              Box<str>,
     pub vendor:           Box<str>,
     pub version:          Box<str>,
 }
@@ -89,21 +89,23 @@ impl FromIterator<DBusEntry> for Release {
         for (key, value) in iter {
             let key = key.as_str();
             match key {
-                KEY_APPSTREAM_ID => release.appstream_id = dbus_str(&value, key).into(),
+                KEY_APPSTREAM_ID => {
+                    release.appstream_id = dbus_str(&value, key).unwrap_or_default().into();
+                }
                 KEY_CATEGORIES => {
                     release.categories = value
                         .as_iter()
-                        .expect("Categories is not a variant")
+                        .expect("Categories is not an array")
                         .flat_map(|array| array.as_iter().expect("Categories is not an iterator"))
-                        .map(|value| dbus_str(&value, key).into())
+                        .filter_map(|value| dbus_str(&value, key).map(Into::into))
                         .collect::<Vec<Box<str>>>()
                         .into_boxed_slice()
                 }
                 KEY_CHECKSUM => {
                     release.checksums = value
                         .as_iter()
-                        .expect("Checksums is not a variant")
-                        .map(|value| dbus_str(&value, key).into())
+                        .expect("Checksums is not an array")
+                        .filter_map(|value| dbus_str(&value, key).map(Into::into))
                         .flat_map(|value: Box<str>| {
                             if value.contains(',') {
                                 value.split(',').map(|x| x.into()).collect()
@@ -115,29 +117,50 @@ impl FromIterator<DBusEntry> for Release {
                         .into_boxed_slice()
                 }
                 KEY_CREATED => release.created = dbus_u64(&value, key),
-                KEY_DESCRIPTION => release.description = dbus_str(&value, key).into(),
-                KEY_DETAILS_URL => release.details_url = Some(dbus_str(&value, key).into()),
-                KEY_FILENAME => release.filename = dbus_str(&value, key).into(),
+                KEY_DESCRIPTION => {
+                    release.description = dbus_str(&value, key).unwrap_or_default().into()
+                }
+                KEY_DETAILS_URL => release.details_url = dbus_str(&value, key).map(Into::into),
+                KEY_FILENAME => release.filename = dbus_str(&value, key).unwrap_or_default().into(),
                 KEY_FLAGS => {
                     release.flags = ReleaseFlags::from_bits_truncate(dbus_u64(&value, key))
                 }
-                KEY_HOMEPAGE => release.homepage = dbus_str(&value, key).into(),
+                KEY_HOMEPAGE => release.homepage = dbus_str(&value, key).unwrap_or_default().into(),
                 KEY_INSTALL_DURATION => release.install_duration = dbus_u64(&value, key) as u32,
-                KEY_LICENSE => release.license = dbus_str(&value, key).into(),
+                KEY_LICENSE => release.license = dbus_str(&value, key).unwrap_or_default().into(),
+                KEY_LOCATIONS => {
+                    release.locations = value
+                        .as_iter()
+                        .expect("Locations is not an array")
+                        .flat_map(|v| {
+                            v.as_iter()
+                                .expect("Location element is not an array")
+                                .filter_map(|v| dbus_str(&v, key).map(Into::into))
+                        })
+                        .collect::<Vec<Box<str>>>()
+                        .into_boxed_slice();
+                }
                 // KEY_METADATA => (),
-                KEY_NAME => release.name = dbus_str(&value, key).into(),
-                KEY_PROTOCOL => release.protocol = Some(dbus_str(&value, key).into()),
-                KEY_REMOTE_ID => release.remote_id = RemoteId(dbus_str(&value, key).into()),
+                KEY_NAME => release.name = dbus_str(&value, key).unwrap_or_default().into(),
+                KEY_PROTOCOL => release.protocol = dbus_str(&value, key).map(Into::into),
+                KEY_REMOTE_ID => {
+                    release.remote_id = RemoteId(dbus_str(&value, key).unwrap_or_default().into())
+                }
                 KEY_SIZE => release.size = dbus_u64(&value, key),
-                KEY_SOURCE_URL => release.source_url = Some(dbus_str(&value, key).into()),
-                KEY_SUMMARY => release.summary = dbus_str(&value, key).into(),
+                KEY_SOURCE_URL => release.source_url = dbus_str(&value, key).map(Into::into),
+                KEY_SUMMARY => release.summary = dbus_str(&value, key).unwrap_or_default().into(),
                 KEY_TRUST_FLAGS => {
                     release.trust_flags = TrustFlags::from_bits_truncate(dbus_u64(&value, key))
                 }
-                KEY_UPDATE_MESSAGE => release.update_message = Some(dbus_str(&value, key).into()),
-                KEY_URI => release.uri = dbus_str(&value, key).into(),
-                KEY_VENDOR => release.vendor = dbus_str(&value, key).into(),
-                KEY_VERSION => release.version = dbus_str(&value, key).into(),
+                KEY_UPDATE_MESSAGE => {
+                    release.update_message = dbus_str(&value, key).map(Into::into)
+                }
+                KEY_URI => {
+                    release.locations =
+                        vec![dbus_str(&value, key).unwrap_or_default().into()].into();
+                }
+                KEY_VENDOR => release.vendor = dbus_str(&value, key).unwrap_or_default().into(),
+                KEY_VERSION => release.version = dbus_str(&value, key).unwrap_or_default().into(),
                 other => {
                     eprintln!("unknown release key: {} ({})", other, value.signature());
                 }

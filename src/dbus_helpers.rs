@@ -1,9 +1,14 @@
 use dbus::arg::RefArg;
 
-pub fn dbus_str<'a>(variant: &'a dyn RefArg, kind: &str) -> &'a str {
-    variant
+pub fn dbus_str<'a>(variant: &'a dyn RefArg, kind: &str) -> Option<&'a str> {
+    let value = variant
         .as_str()
-        .unwrap_or_else(|| panic!("expected str for {}, found {}", kind, variant.signature()))
+        .unwrap_or_else(|| panic!("expected str for {}, found {:?}", kind, variant.arg_type()));
+    if value.is_empty() {
+        None
+    } else {
+        Some(value)
+    }
 }
 
 pub fn dbus_u64(variant: &dyn RefArg, kind: &str) -> u64 {

@@ -248,9 +248,9 @@ impl Client {
                     Path::new(remote.filename_cache.as_ref())
                         .parent()
                         .expect("remote filename cache without parent")
-                        .join(Path::new(release.uri.as_ref())),
+                        .join(Path::new(release.locations[0].as_ref())),
                 )),
-                RemoteKind::Directory => Some(Cow::Borrowed(Path::new(&release.uri[7..]))),
+                RemoteKind::Directory => Some(Cow::Borrowed(Path::new(&release.locations[0][7..]))),
                 _ => None,
             };
 
@@ -260,7 +260,7 @@ impl Client {
         }
 
         // Create URI, substituting if required.
-        let uri = remote.firmware_uri(&release.uri);
+        let uri = remote.firmware_uri(&release.locations[0]);
         let file_path = common::cache_path_from_uri(&uri);
 
         let mut request = self.http.get(uri.to_string().as_str());
